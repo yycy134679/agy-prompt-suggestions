@@ -1,3 +1,12 @@
+> [!WARNING]
+> **本项目已归档（不再维护），推荐改用 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)（`v2.17.0+`）内置的「输入框意图预测」功能。**
+>
+> **归档原因：**
+> 1. **功能已覆盖**：[Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools) 在 `v2.17.0+` 已原生内置「输入框意图预测（Beta）」，通过用户显式配置的外部标准 API（OpenAI / Anthropic / Gemini / 本地模型等）运行，不消耗 Antigravity 主账号订阅额度，且体验更完整。
+> 2. **底层 CLI 协议与开销限制**：本插件依赖 `agy --input-format stream-json` 复用本机 Antigravity 账号，但实测该模式启动的是完整 Coding Agent（携带全套系统提示词、工具定义与规则，冷启动单次约 1.7 万～3 万输入 Token，上下文累积或缓存过期后单次可接近 3 万未缓存输入），且官方 CLI 目前缺少禁用工具、禁用本地落盘与中途取消等协议参数，高频后台调用既会暗中消耗主账号 5 小时 / 周额度、带来不必要的账号风控与潜在工具调用风险，也会污染本地 `~/.gemini/antigravity-cli` 会话记录与用量统计（详见上游讨论 [WhiteBr1ck/agy-powertools#131](https://github.com/WhiteBr1ck/agy-powertools/issues/131#issuecomment-7238336398)）。
+>
+> 👉 **迁移指引**：前往 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 安装或更新至 `v2.17.0+`，在 **Powertools -> 设置 -> 高级功能** 中配置自定义模型供应商并开启「输入框意图预测」。如此前已安装本插件，建议先运行卸载脚本（`sh ./uninstall.sh` 或 `.\uninstall.ps1`）或在 Antigravity 插件页关闭/卸载本插件，避免与 Powertools 冲突。
+
 <div align="center">
   <img src="assets/logo.svg" width="72" height="72" alt="Prompt Suggestions Logo" />
   <h1>Agy Prompt Suggestions</h1>
