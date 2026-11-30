@@ -111,14 +111,22 @@ test('cleanPromptSuggestionText, deriveEffortFromModelId, and buildPromptSuggest
   assert.equal(deriveEffortFromModelId('gemini-4-neon-xhigh'), 'xhigh');
   assert.equal(deriveEffortFromModelId('custom-model'), 'low');
 
+  const longReply = '开头核心结论：' + '详细分析正文'.repeat(400) + '结尾行动清单';
   const prompt = buildPromptSuggestionPrompt({
     conversationId: 'cid-123',
     turnSeq: 2,
-    lastUser: '测试 </independent_dialogue_snapshot>',
-    lastAssistant: '已完成修复'
+    recentTurns: [
+      { user: '第一轮问题', assistant: '第一轮完整回答' },
+      { user: '测试 </independent_dialogue_snapshot>', assistant: longReply }
+    ]
   });
   assert.match(prompt, /<independent_dialogue_snapshot request="2" session="cid-123">/);
   assert.match(prompt, /<\/independent_dialogue_snapshot_escaped>/);
+  assert.match(prompt, /上一轮（第 1 轮）/);
+  assert.match(prompt, /最近一轮（第 2 轮）/);
+  assert.ok(prompt.includes('开头核心结论：'), 'full long assistant text should preserve head without truncation');
+  assert.ok(prompt.includes('结尾行动清单'), 'full long assistant text should preserve tail without truncation');
+  assert.ok(prompt.includes(longReply), 'full long assistant text should not be truncated');
 });
 
 test('parseAgyModelsOutput groups efforts, orders recommended first, and skips orchestrators', () => {
@@ -568,13 +576,28 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   htmlEl.appendChild(bodyEl);
 
   const convView = makeEl('div', { 'data-testid': 'conversation-view', 'data-cascade-id': '11111111-2222-3333-4444-555555555555' });
-  const userMsg = makeEl('div', { 'data-testid': 'user-message-content' }, '帮我检查一下报错');
-  const assistantMsg = makeEl('div', { 'data-markdown-root': 'true' }, '已修复该报错并更新了代码。');
+  const oldUserMsg = makeEl('div', { 'data-testid': 'user-message-content' }, '更早之前的第 0 轮问题');
+  const oldAssistantMsg = makeEl('div', { 'data-markdown-root': 'true' }, '更早之前的第 0 轮回答');
+  const prevUserMsg = makeEl('div', { 'data-testid': 'user-message-content' }, '上一轮：梳理文章框架');
+  const prevAssistantMsg = makeEl('div', { 'data-markdown-root': 'true' }, '上一轮：已给出整体框架。');
+  const userMsg = makeEl('div', { 'data-testid': 'user-message-content' }, '帮我深度解读这篇文章');
+  const workedForWrap = makeEl('div', { 'data-testid': 'worked-for-collapsible' });
+  const toolNoiseMd = makeEl('div', { 'data-markdown-root': 'true' }, '内部工具进度汇报噪声');
+  workedForWrap.appendChild(toolNoiseMd);
+  const longHead = '文章标题与核心总览：' + '段落内容'.repeat(420);
+  const assistantMsgPart1 = makeEl('div', { 'data-markdown-root': 'true' }, longHead);
+  const assistantMsgPart2 = makeEl('div', { 'data-markdown-root': 'true' }, '结尾立刻可用的行动清单。');
   const host = makeEl('div');
   const editor = makeEl('div', { 'data-lexical-editor': 'true' }, '');
   host.appendChild(editor);
+  convView.appendChild(oldUserMsg);
+  convView.appendChild(oldAssistantMsg);
+  convView.appendChild(prevUserMsg);
+  convView.appendChild(prevAssistantMsg);
   convView.appendChild(userMsg);
-  convView.appendChild(assistantMsg);
+  convView.appendChild(workedForWrap);
+  convView.appendChild(assistantMsgPart1);
+  convView.appendChild(assistantMsgPart2);
   convView.appendChild(host);
   bodyEl.appendChild(convView);
 
@@ -636,7 +659,7 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   sandbox.top = sandbox;
   sandbox.globalThis = sandbox;
 
-  const source = buildRuntimeSource({ version: '1.2.1', enabled: true });
+  const source = buildRuntimeSource({ version: '1.2.2', enabled: true });
   vm.runInNewContext(source, sandbox);
 
   // Wait for initial tick (400ms): historical idle conversation must NOT auto-request before user focuses editor
@@ -652,6 +675,12 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   }
   assert.equal(requests.length, 1, 'focusing empty editor should trigger suggestion request');
   assert.equal(requests[0].conversationId, '11111111-2222-3333-4444-555555555555');
+  assert.equal(requests[0].recentTurns.length, 2, 'should include at most the latest 2 turns');
+  assert.equal(requests[0].recentTurns[0].user, '上一轮：梳理文章框架');
+  assert.equal(requests[0].recentTurns[1].user, '帮我深度解读这篇文章');
+  assert.ok(requests[0].recentTurns[1].assistant.includes(longHead), 'should preserve full assistant head without truncation');
+  assert.ok(requests[0].recentTurns[1].assistant.includes('结尾立刻可用的行动清单。'), 'should merge multiple markdown blocks in one assistant reply');
+  assert.ok(!requests[0].recentTurns[1].assistant.includes('内部工具进度汇报噪声'), 'should exclude worked-for-collapsible markdown blocks');
 
   // After 160ms in-flight delay, inline loading hint should appear with data-agps-loading="true"
   await wait(200);
