@@ -1,17 +1,8 @@
-> [!WARNING]
-> **本项目已归档（不再维护），推荐改用 [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools)（`v2.17.0+`）内置的「输入框意图预测」功能。**
->
-> **归档原因：**
-> 1. **功能已覆盖**：[Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools) 在 `v2.17.0+` 已原生内置「输入框意图预测（Beta）」，通过用户显式配置的外部标准 API（OpenAI / Anthropic / Gemini / 本地模型等）运行，不消耗 Antigravity 主账号订阅额度，且体验更完整。
-> 2. **底层 CLI 协议与开销限制**：本插件依赖 `agy --input-format stream-json` 复用本机 Antigravity 账号，但实测该模式启动的是完整 Coding Agent（携带全套系统提示词、工具定义与规则，冷启动单次约 1.7 万～3 万输入 Token，上下文累积或缓存过期后单次可接近 3 万未缓存输入），且官方 CLI 目前缺少禁用工具、禁用本地落盘与中途取消等协议参数，高频后台调用既会暗中消耗主账号 5 小时 / 周额度、带来不必要的账号风控与潜在工具调用风险，也会污染本地 `~/.gemini/antigravity-cli` 会话记录与用量统计（详见上游讨论 [WhiteBr1ck/agy-powertools#131](https://github.com/WhiteBr1ck/agy-powertools/issues/131#issuecomment-7238336398)）。
->
-> 👉 **迁移指引**：前往 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) 安装或更新至 `v2.17.0+`，在 **Powertools -> 设置 -> 高级功能** 中配置自定义模型供应商并开启「输入框意图预测」。如此前已安装本插件，建议先运行卸载脚本（`sh ./uninstall.sh` 或 `.\uninstall.ps1`）或在 Antigravity 插件页关闭/卸载本插件，避免与 Powertools 冲突。
-
 <div align="center">
   <img src="assets/logo.svg" width="72" height="72" alt="Prompt Suggestions Logo" />
   <h1>Agy Prompt Suggestions</h1>
   <p><strong>Antigravity 2.0 独立「输入框下一句预测」原生插件（Ghost Text + Tab 补全）</strong></p>
-  <p>v1.2.0 | MIT License | Antigravity 2.33+ | Node.js &gt;= 22.13 | macOS / Windows / Linux</p>
+  <p>v1.2.1 | MIT License | Antigravity 2.33+ | Node.js &gt;= 22.13 | macOS / Windows / Linux</p>
 </div>
 
 ---
@@ -24,7 +15,7 @@
 - **行内柔和等待提示**：预测耗时超过 `160ms` 时在输入框内呈现柔和呼吸提示（遵循系统「减弱动态效果」），结果到达即无缝切换为 Ghost Text + `Tab` 徽章；按 `Esc` 或直接打字立即取消。
 - **快捷补全**：按 `Tab`、`→` 或点击 `Tab` 徽章一键填入；输入任意字符后删回空输入框可立刻从内存恢复本轮建议，按 `Esc` 彻底隐藏。
 - **多窗格上下文隔离**：主对话、**分屏多对话、旁路提问（Side Question）与子智能体窗格**各自维护独立指纹，互不串台。
-- **零外部 API Key**：通过常驻 `agy --input-format stream-json --output-format stream-json` 进程复用当前 Antigravity 账号能力，支持 Prompt Cache 加速且不污染侧边栏会话列表。
+- **零外部 API Key 与按需懒启动**：仅在**首次真正触发预测时**按需启动后台 `agy --mode plan --sandbox --input-format stream-json` 进程复用当前 Antigravity 账号能力，支持 Prompt Cache 加速；仅打开客户端未触发预测时零额外消耗，不污染桌面端侧边栏会话列表。
 - **原生 Sidecar 生命周期与侧边控制面板**：启用插件自动运行，禁用或卸载自动移除注入样式/DOM 并优雅终止后台 `agy` 进程；右侧辅助面板「下一句预测」支持一键开关、通过 `agy models` 动态切换预测模型与思考强度（默认 `Gemini 4 Hydrogen (Low)`）、查看运行状态与清空缓存。
 - **独立命名空间与深浅色自适应**：所有 DOM、样式类、全局变量与 CDP 绑定均使用 `agps` 前缀，不依赖任何第三方主题即可自动适配浅色与深色模式。
 - **独立开启本地调试端口（不依赖其他插件）**：
@@ -42,7 +33,20 @@
 | **覆盖窗格** | 主对话 + **分屏多对话 + 旁路提问（Side Question）+ 子智能体窗格** | 主输入框 |
 | **插件定位** | 单一职责纯功能插件，不改动主题、字体、汉化或统计栏，未装 Powertools 也可独立运行 | 集成在 Powertools 套件内，与免 TUN 代理、多语言设置统一管理 |
 
-> **共存提醒**：如果你同时安装了两款插件，请**不要同时开启**两者的预测开关（Powertools 内置版默认关闭），二选一启用即可避免空输入框覆盖层与 `Tab` 快捷键冲突。
+> **共存提醒**：如果你同时安装了两款插件，请**不要同时开启**两者的预测开关（Powertools 内置版默认关闭），二选一启用即可避免空输入框覆盖层与 `Tab` 快捷键冲突。如果你手头已有低成本外部 API Key 或本地模型、希望完全不消耗 Antigravity 主账号额度并保持统计看板纯净，建议优先使用 Powertools 内置版；若希望零外部 API Key 开箱即用，或需要分屏 / 旁路提问 / 子智能体全窗格隔离，则适合使用本插件。
+
+## 额度开销、安全边界与 CLI 记录清理
+
+为方便你在知情前提下评估是否使用，以下是基于实测的透明说明：
+
+- **Token 与额度消耗**：`agy --input-format stream-json` 底层启动的是完整 Coding Agent（携带系统提示词、工具定义及已加载规则/技能），**单次进程冷启动预热约消耗 1.7 万～3 万输入 Token**（取决于本地已安装的规则与 MCP 数量）。后续预测在缓存有效期内主要命中 Prompt Cache，但上下文会随轮次增长并在超过缓存有效期后重新计入未缓存输入。本插件已通过**首次预测时按需懒启动**、**队列空闲轮转下线**及**历史空闲对话仅聚焦输入框触发**尽量减少无效调用。
+- **安全边界**：后台 `agy` 进程默认附加 `--mode plan --sandbox --disable-slash-commands`，工作目录隔离在系统临时目录（`os.tmpdir()`），且不启用 `--dangerously-skip-permissions`，叠加提示词禁止工具调用约束；但官方 CLI 目前尚未提供协议级 `--no-tools` 或禁用落盘参数。
+- **本地 CLI 会话落盘与清理**：后台预测会话会落盘到 `~/.gemini/antigravity-cli/`（不会污染桌面端左侧栏会话列表，但会出现在 `agy conversations list` 及合并统计 CLI 用量的看板中）。如需定期释放空间或清理历史记录，可随时运行：
+
+```sh
+agy conversations list
+agy conversations clean
+```
 
 ## 前置要求
 

@@ -142,7 +142,7 @@ test('parseAgyModelsOutput groups efforts, orders recommended first, and skips o
   assert.equal(families[2].singleId, 'gpt-oss-120b-medium');
 });
 
-test('engine handles worker rotation, SIGKILL watchdog, model switch, and per-scope queue isolation', async () => {
+test('engine lazy-starts on first request with plan+sandbox flags, handles rotation, SIGKILL watchdog, model switch, and per-scope queue isolation', async () => {
   const spawned = [];
   const cfg = { enabled: true, model: 'gemini-3.8-flash-low' };
   const engine = createPromptSuggestionEngine({
@@ -158,14 +158,12 @@ test('engine handles worker rotation, SIGKILL watchdog, model switch, and per-sc
     maxTurnsPerWorker: 1
   });
 
+  // Lazy startup: syncState() must NOT spawn agy before a real suggestion is requested
   engine.syncState();
-  assert.equal(spawned.length, 1);
-  const workerA = spawned[0];
-  workerA.emitStdout({ event: 'init' });
-  workerA.emitStdout({ event: 'result', result: { response: 'OK' } });
-  assert.equal(engine.getStatus().warmed, true);
+  assert.equal(spawned.length, 0);
+  assert.equal(engine.getStatus().running, false);
 
-  // Two split-screen scopes queued simultaneously should NOT evict each other
+  // Two split-screen scopes queued simultaneously should spawn once and NOT evict each other
   const p1 = engine.suggestWithMeta({
     fingerprint: 'fp-pane-1',
     conversationId: 'conv-1',
@@ -181,6 +179,16 @@ test('engine handles worker rotation, SIGKILL watchdog, model switch, and per-sc
     lastAssistant: '写完了'
   });
 
+  assert.equal(spawned.length, 1);
+  const workerA = spawned[0];
+  assert.ok(workerA.args.includes('--mode'), 'agy should be launched with --mode');
+  assert.equal(workerA.args[workerA.args.indexOf('--mode') + 1], 'plan');
+  assert.ok(workerA.args.includes('--sandbox'), 'agy should be launched with --sandbox');
+  assert.ok(workerA.args.includes('--disable-slash-commands'));
+  workerA.emitStdout({ event: 'init' });
+  workerA.emitStdout({ event: 'result', result: { response: 'OK' } });
+  assert.equal(engine.getStatus().warmed, true);
+
   workerA.emitStdout({ event: 'result', result: { response: '运行全部测试' } });
   const r1 = await p1;
   assert.deepEqual(r1, { completed: true, suggestion: '运行全部测试' });
@@ -195,7 +203,7 @@ test('engine handles worker rotation, SIGKILL watchdog, model switch, and per-sc
   engine.clearCache();
   assert.equal(engine.getStatus().cacheSize, 0);
 
-  // Worker A rotated because maxTurnsPerWorker=1; test SIGKILL escalation
+  // Worker A rotated because maxTurnsPerWorker=1 and p2 is queued; test SIGKILL escalation
   assert.deepEqual(workerA.signals, ['SIGTERM']);
   await wait(60);
   assert.deepEqual(workerA.signals, ['SIGTERM', 'SIGKILL']);
@@ -211,8 +219,77 @@ test('engine handles worker rotation, SIGKILL watchdog, model switch, and per-sc
   const r2 = await p2;
   assert.deepEqual(r2, { completed: true, suggestion: '提交文档更新' });
 
-  engine.stop({ terminateAll: true });
+  // Queue is now empty after workerB reached maxTurnsPerWorker=1 -> returns to lazy standby without spawning workerC
   workerB.finishExit(0, 'SIGTERM');
+  await wait(40);
+  assert.equal(spawned.length, 2, 'should not pre-spawn a new worker when queue is empty after rotation');
+  assert.equal(engine.getStatus().running, false);
+  assert.equal(engine.getStatus().activeModel, '');
+
+  // Switching model while idle stays lazy until next real request
+  cfg.model = 'gemini-4-hydrogen-low';
+  engine.syncState();
+  await wait(30);
+  assert.equal(spawned.length, 2, 'model switch while idle should stay lazy');
+
+  // Next request spawns workerC with the new model
+  const p3 = engine.suggestWithMeta({
+    fingerprint: 'fp-pane-3',
+    conversationId: 'conv-3',
+    scopeId: 'conv-3',
+    lastUser: '验证一下',
+    lastAssistant: '已验证通过'
+  });
+  assert.equal(spawned.length, 3);
+  const workerC = spawned[2];
+  assert.equal(workerC.args[workerC.args.indexOf('--model') + 1], 'gemini-4-hydrogen-low');
+  workerC.emitStdout({ event: 'init' });
+  workerC.emitStdout({ event: 'result', result: { response: 'OK' } });
+
+  // Switching model while running (idle after p3) stops workerC cleanly without eager respawn
+  workerC.emitStdout({ event: 'result', result: { response: '推送到远端' } });
+  const r3 = await p3;
+  assert.deepEqual(r3, { completed: true, suggestion: '推送到远端' });
+
+  // Running worker idle -> switching model via syncState() stops old worker without eager respawn
+  const spawned2 = [];
+  const cfg2 = { enabled: true, model: 'gemini-4-hydrogen-low' };
+  const engine2 = createPromptSuggestionEngine({
+    getConfig: () => cfg2,
+    resolveBin: () => '/usr/local/bin/agy',
+    spawnImpl: (bin, args) => {
+      const c = createMockChild(bin, args);
+      spawned2.push(c);
+      return c;
+    },
+    stopKillTimeoutMs: 40,
+    restartGraceMs: 15,
+    maxTurnsPerWorker: 5
+  });
+  const q1 = engine2.suggestWithMeta({
+    fingerprint: 'fp-idle-switch-1',
+    conversationId: 'conv-idle-1',
+    lastUser: '测试',
+    lastAssistant: '完成'
+  });
+  assert.equal(spawned2.length, 1);
+  spawned2[0].emitStdout({ event: 'init' });
+  spawned2[0].emitStdout({ event: 'result', result: { response: 'OK' } });
+  spawned2[0].emitStdout({ event: 'result', result: { response: '继续下一步' } });
+  assert.deepEqual(await q1, { completed: true, suggestion: '继续下一步' });
+  assert.equal(engine2.getStatus().running, true);
+
+  cfg2.model = 'gemini-4-neon-low';
+  engine2.syncState();
+  assert.deepEqual(spawned2[0].signals, ['SIGTERM']);
+  spawned2[0].finishExit(0, 'SIGTERM');
+  await wait(40);
+  assert.equal(spawned2.length, 1, 'idle model switch should stop old worker and stay lazy');
+  assert.equal(engine2.getStatus().running, false);
+  assert.equal(engine2.getStatus().activeModel, '');
+
+  engine.stop({ terminateAll: true });
+  workerC.finishExit(0, 'SIGTERM');
 });
 
 test('cdp-host target filters, binding bridge, settings sync, and clean stop', async () => {
@@ -559,7 +636,7 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   sandbox.top = sandbox;
   sandbox.globalThis = sandbox;
 
-  const source = buildRuntimeSource({ version: '1.2.0', enabled: true });
+  const source = buildRuntimeSource({ version: '1.2.1', enabled: true });
   vm.runInNewContext(source, sandbox);
 
   // Wait for initial tick (400ms): historical idle conversation must NOT auto-request before user focuses editor
