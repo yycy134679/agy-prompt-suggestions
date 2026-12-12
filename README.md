@@ -147,6 +147,8 @@ npm test               # 运行 node:test 单元测试
 npm run install:local  # 将本地修改部署到 ~/.gemini/config/plugins/agy-prompt-suggestions
 ```
 
+修改输入框样式后，可用 Chromium 打开 [tests/placeholder.html](tests/placeholder.html) 单独运行浏览器回归测试。页面模拟第三方主题自定义占位符和预测响应，检查等待、显示建议及按 Esc 后的占位符可见性。通过时显示 `PASS`。此测试不包含在 `npm test` 中。
+
 ## 致谢与协议
 
 - 核心预测引擎与 Lexical 补全逻辑抽取并改编自 [nkjDSLcvanv/antigravity-codex-theme](https://github.com/nkjDSLcvanv/antigravity-codex-theme)（MIT 协议，原作者 [@isdou](https://github.com/isdou) PR #1）。

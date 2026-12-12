@@ -687,6 +687,7 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   const loadingOverlay = host.querySelector('.agps-ghost-overlay');
   assert.ok(loadingOverlay && !loadingOverlay.hidden, 'loading overlay should appear after 160ms');
   assert.equal(loadingOverlay.getAttribute('data-agps-loading'), 'true');
+  assert.equal(host.getAttribute('data-agps-has-suggestion'), 'true');
   assert.equal(loadingOverlay.querySelector('.agps-ghost-text').textContent, '正在构思下一句…');
 
   // Deliver suggestion -> loading attr clears and ghost suggestion renders
@@ -722,6 +723,7 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   assert.equal(prevented, true);
   assert.equal(editor.innerText, '帮我跑一下回归测试');
   assert.equal(overlay.hidden, true);
+  assert.equal(host.getAttribute('data-agps-has-suggestion'), null);
 
   // Simulate brand-new assistant turn completing in the same conversation (without refocusing)
   editor.innerText = '';
@@ -752,6 +754,8 @@ test('runtime.js mounts ghost overlay, accepts on Tab, respects dark mode, and c
   }
   assert.equal(overlay.hidden, true);
   assert.equal(overlay.getAttribute('data-agps-loading'), null);
+
+  assert.equal(host.getAttribute('data-agps-has-suggestion'), null);
 
   // Dispose removes styles, attributes, overlays, and callback
   sandbox.__agps_runtime.dispose();

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN" data-test-theme="theme" data-test-composer="on">
+<meta charset="utf-8">
+<title>占位符兼容性回归测试</title>
+<style id="theme">
+  /* A third-party theme draws its translated placeholder over the original. */
+  html[data-test-theme][data-test-composer="on"] .surface-composer-card p[data-test-placeholder] {
+    color: transparent !important;
+    opacity: 1 !important;
+  }
+  html[data-test-theme][data-test-composer="on"] .surface-composer-card p[data-test-placeholder]::before {
+    content: attr(data-test-placeholder);
+    color: gray;
+  }
+</style>
+<div data-testid="conversation-view" data-cascade-id="11111111-2222-3333-4444-555555555555">
+  <div data-testid="user-message-content">检查代码</div>
+  <div data-markdown-root="true">已经检查完毕。</div>
+  <div class="surface-composer-card" style="position:relative">
+    <div data-lexical-editor="true" contenteditable="true"></div>
+    <p class="pointer-events-none" style="position:absolute;inset:0;margin:0;pointer-events:none"
+       data-test-placeholder="描述任务或提出问题">Original placeholder</p>
+  </div>
+</div>
+<output>Running</output>
+<script>
+  const __AGPS_BOOT_PAYLOAD__ = { enabled: true };
+  let request;
+  window.__agpsRequestSuggestion = payload => { request = JSON.parse(payload); };
+</script>
+<script src="../lib/runtime.js"></script>
+<script type="module">
+  const editor = document.querySelector('[data-lexical-editor]');
+  const placeholder = document.querySelector('p');
+  const result = document.querySelector('output');
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function check(phase, active) {
+    const ghost = document.querySelector('.agps-ghost-overlay:not([hidden])');
+    const before = getComputedStyle(placeholder, '::before');
+    if (!!ghost !== active || before.content === 'none' ||
+        before.visibility !== (active ? 'hidden' : 'visible') ||
+        (!active && getComputedStyle(placeholder).opacity !== '1')) {
+      throw Error(phase + ': ghost=' + !!ghost + ', placeholder=' + before.visibility);
+    }
+  }
+  try {
+    await wait(500);
+    check('idle', false);
+    editor.focus();
+    await wait(250);
+    check('loading', true);
+    window.__agps_on_suggestion(request.reqId, { ok: true, completed: true, suggestion: '运行测试' });
+    if (document.querySelector('.agps-ghost-text').textContent !== '运行测试') throw Error('Missing suggestion');
+    check('ready', true);
+    document.head.append(document.querySelector('#theme'));
+    check('theme loaded last', true);
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check('dismissed', false);
+    result.textContent = 'PASS';
+  } catch (error) {
+    result.textContent = 'FAIL ' + error;
+  } finally {
+    window.__agps_runtime?.dispose();
+  }
+</script>
+</html>
