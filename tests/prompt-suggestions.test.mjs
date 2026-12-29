@@ -150,6 +150,33 @@ test('parseAgyModelsOutput groups efforts, orders recommended first, and skips o
   assert.equal(families[2].singleId, 'gpt-oss-120b-medium');
 });
 
+test('parseAgyModelsOutput parses non-TTY single-tab TSV output including Gemini Helium and Gemini Hydrogen', () => {
+  const raw = [
+    'gemini-helium-high\tGemini Helium (High)',
+    'gemini-helium-xhigh\tGemini Helium (XHigh)',
+    'gemini-helium-medium\tGemini Helium (Medium)',
+    'gemini-helium-low\tGemini Helium (Low)',
+    'gemini-4-hydrogen-high\tGemini Hydrogen (High)',
+    'gemini-4-hydrogen-low\tGemini Hydrogen (Low)',
+    'gemini-pro-orchestrator-neon\tOrchestrator (Neon)'
+  ].join('\n');
+
+  const families = parseAgyModelsOutput(raw);
+  assert.equal(families.length, 2);
+  assert.equal(families[0].name, 'Gemini Hydrogen');
+  assert.equal(families[0].recommended, true);
+  assert.deepEqual(
+    families[0].efforts.map((e) => e.id),
+    ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-high']
+  );
+  assert.equal(families[1].name, 'Gemini Helium');
+  assert.equal(families[1].recommended, false);
+  assert.deepEqual(
+    families[1].efforts.map((e) => e.id),
+    ['gemini-helium-low', 'gemini-helium-medium', 'gemini-helium-high', 'gemini-helium-xhigh']
+  );
+});
+
 test('engine lazy-starts on first request with plan+sandbox flags, handles rotation, SIGKILL watchdog, model switch, and per-scope queue isolation', async () => {
   const spawned = [];
   const cfg = { enabled: true, model: 'gemini-3.8-flash-low' };
